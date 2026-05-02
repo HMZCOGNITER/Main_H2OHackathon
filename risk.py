@@ -95,6 +95,28 @@ def compound_risk(snowpack: float, precip: float, reservoir: float) -> dict:
 # ---------------------------------------------------------------------------
 
 _BULLETS = {
+    "everyone": {
+        0: [
+            "All three California water signals are in healthy ranges right now.",
+            "Now is the time for households, farms, and utilities to invest in efficiency.",
+            "Build the habit — small conservation steps prevent big crises later.",
+        ],
+        1: [
+            "One of three water signals is in its concerning range. Not an emergency, but a real signal.",
+            "Expect early conservation messaging from local water agencies if it continues.",
+            "Worth fixing leaks and reviewing water habits — small actions add up.",
+        ],
+        2: [
+            "Two of three water signals are concerning at the same time. Compound water stress is here.",
+            "Restrictions, higher bills, and tighter farm allocations are likely within 6–12 months.",
+            "Rural wells, small farms, and outdoor water use are most at risk.",
+        ],
+        3: [
+            "All three water signals are in their concerning range. This is multi-signal water failure.",
+            "Mandatory restrictions and rate hikes are highly likely. Wildfire risk rises with low water.",
+            "Rural domestic wells could go dry. Farms face deep allocation cuts. Cities face emergency declarations.",
+        ],
+    },
     "citizen": {
         0: [
             "Water bills should stay flat in the near term.",
@@ -167,6 +189,110 @@ _BULLETS = {
 def what_this_means(mode: str, risk: dict) -> list[str]:
     mode = mode if mode in _BULLETS else "citizen"
     return list(_BULLETS[mode][risk["bad_count"]])
+
+
+# ---------------------------------------------------------------------------
+# Action tips — verb-led, specific, mode + severity aware. Designed to
+# complement (not duplicate) the "what this means" bullets above. The "what
+# this means" bullets describe consequences; tips describe actions.
+# ---------------------------------------------------------------------------
+
+_TIPS = {
+    "everyone": {
+        0: [
+            "Sign up for any water-conservation rebates your local utility offers.",
+            "Fix even small leaks — a slow drip wastes hundreds of gallons a year.",
+            "Bookmark this app and check back monthly to track the signals.",
+        ],
+        1: [
+            "Cut shower time by 2 minutes — about 5 gallons saved each.",
+            "Run dishwashers and washing machines only when they're full.",
+            "Pay attention to local conservation messaging — it's about to ramp up.",
+        ],
+        2: [
+            "Cut back on outdoor watering, especially turf lawns — drought-tolerant plants beat grass.",
+            "Catch warm-up water from showers in a bucket for plants.",
+            "Talk to neighbors and family about staged conservation — peer effects matter.",
+        ],
+        3: [
+            "Store at least 3 days of drinking water (1 gallon per person per day) for emergencies.",
+            "Check on neighbors and family with private wells — they may need bottled water.",
+            "Attend public meetings on water — restrictions are decided locally and in public.",
+        ],
+    },
+    "citizen": {
+        0: [
+            "Sign up for your city's leak rebate — a single running toilet wastes ~200 gallons/day.",
+            "Swap one section of lawn for drought-tolerant plants while rebate funding is healthy.",
+            "Check your water bill for unexplained spikes (a hidden leak is the usual cause).",
+        ],
+        1: [
+            "Cut shower time by 2 minutes — that's ~5 gallons saved each.",
+            "Run dishwashers and washing machines only when full.",
+            "Inspect sprinklers and outdoor hoses for leaks before the demand season picks up.",
+        ],
+        2: [
+            "Pause lawn watering; switch to drip on ornamental plants only.",
+            "Catch warm-up water from the shower in a 5-gallon bucket for outdoor plants.",
+            "Request a free home water audit from your utility — most cities offer one.",
+        ],
+        3: [
+            "Store at least 3 days of drinking water (1 gallon/person/day) in case of well or service interruptions.",
+            "Check on rural neighbors whose wells may go dry — they may need bottled-water deliveries.",
+            "Attend the next city council meeting — restriction policies are decided in public.",
+        ],
+    },
+    "farmer": {
+        0: [
+            "Enroll in groundwater banking — store this year's surplus for the next dry stretch.",
+            "Install soil-moisture probes on your highest-margin blocks before the season.",
+            "Calibrate CIMIS-based evapotranspiration estimates against this year's actuals.",
+        ],
+        1: [
+            "Pilot deficit irrigation on one low-margin block and measure the yield trade-off.",
+            "Audit pump efficiency now, before pumping costs rise with deeper draws.",
+            "Lock in forward water-transfer contracts at current prices.",
+        ],
+        2: [
+            "Pull back on annual row crops; protect permanent plantings first — they take years to replace.",
+            "Talk to your irrigation district about groundwater-substitution agreements.",
+            "Apply for state drought relief programs early — funding fills quickly.",
+        ],
+        3: [
+            "Fallow your lowest-yield ground and concentrate water on highest-return acres.",
+            "Coordinate emergency water trades with neighboring growers in your district.",
+            "Document yield loss carefully for federal disaster assistance and crop insurance.",
+        ],
+    },
+    "manager": {
+        0: [
+            "Run a tabletop exercise on a one-signal-deeper scenario this quarter.",
+            "Refresh your urban water shortage contingency plan against current data.",
+            "Audit interties with neighboring agencies — confirm they still pass water.",
+        ],
+        1: [
+            "Pre-position drought messaging through your public information channels.",
+            "Brief your council on the triggers for Stage 1 conservation.",
+            "Confirm conservation rebate program funding is healthy for the next quarter.",
+        ],
+        2: [
+            "Activate Stage 1–2 of the urban water shortage contingency plan.",
+            "Coordinate with neighbors on emergency intertie capacity and short-term transfers.",
+            "Secure temporary water purchases before the regional market tightens.",
+        ],
+        3: [
+            "Declare a local water shortage emergency through your governing board.",
+            "Stand up daily ops calls covering supply, demand, and infrastructure status.",
+            "Engage DWR and SWRCB on curtailment orders and emergency funding eligibility.",
+        ],
+    },
+}
+
+
+def tips(mode: str, risk: dict) -> list[str]:
+    """Verb-led action items for the current mode + risk level."""
+    mode = mode if mode in _TIPS else "citizen"
+    return list(_TIPS[mode][risk["bad_count"]])
 
 
 def signal_callouts(snowpack: float, precip: float, reservoir: float) -> list[str]:
