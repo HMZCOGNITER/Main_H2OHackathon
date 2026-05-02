@@ -24,7 +24,16 @@ st.set_page_config(
 )
 
 # --------------------------------------------------------------------------- #
-# Sidebar — mode switcher + provenance
+# Load data first so the sidebar slider knows the date range
+# --------------------------------------------------------------------------- #
+try:
+    df, source = data.load_data()
+except Exception as exc:  # network + fallback both failed
+    st.error(f"Could not load water data: {exc}")
+    st.stop()
+
+# --------------------------------------------------------------------------- #
+# Sidebar — mode switcher, date scrubber, provenance
 # --------------------------------------------------------------------------- #
 with st.sidebar:
     st.title("💧 Water Watch SJ")
@@ -40,8 +49,21 @@ with st.sidebar:
     mode = {"🏘️ Citizen": "citizen", "🌾 Farmer": "farmer", "👔 Manager": "manager"}[mode_label]
 
     st.divider()
-    # Date scrubber populated after data load (placeholder block; real slider
-    # lives below the load step so we know how many records exist).
+    st.markdown("**📅 Time travel**")
+    min_date = df["Date"].iloc[0].to_pydatetime()
+    max_date = df["Date"].iloc[-1].to_pydatetime()
+    selected_date = st.slider(
+        "Pick a month to view",
+        min_value=min_date,
+        max_value=max_date,
+        value=max_date,
+        format="MMM YYYY",
+        help="Scrub through history to see how the compound risk score moved over time.",
+    )
+    # Map the selected date back to the nearest record index.
+    selected_idx = int((df["Date"] - pd.Timestamp(selected_date)).abs().idxmin())
+
+    st.divider()
     st.markdown(
         "**About the signals**  \n"
         "Snowpack, precipitation, and reservoir levels are each tracked as a "
@@ -50,16 +72,11 @@ with st.sidebar:
     )
 
 # --------------------------------------------------------------------------- #
-# Load + summarize
+# Compute snapshot + risk for the selected month
 # --------------------------------------------------------------------------- #
-try:
-    df, source = data.load_data()
-except Exception as exc:  # network + fallback both failed
-    st.error(f"Could not load water data: {exc}")
-    st.stop()
-
-snap = data.latest_snapshot(df)
+snap = data.snapshot_at(df, selected_idx)
 risk_now = risk.compound_risk(snap["snowpack"], snap["precip"], snap["reservoir"])
+is_latest = selected_idx == len(df) - 1
 
 if source == "fallback":
     st.info(
@@ -71,6 +88,10 @@ if source == "fallback":
 # --------------------------------------------------------------------------- #
 # Compound risk banner — full width, color coded
 # --------------------------------------------------------------------------- #
+banner_subtitle = (
+    f"Compound risk · {snap['date'].strftime('%B %Y')}"
+    + ("" if is_latest else " · historical view")
+)
 banner_html = f"""
 <div style="
     background: linear-gradient(90deg, {risk_now['color']}33, {risk_now['color']}11);
@@ -80,7 +101,7 @@ banner_html = f"""
     margin: 4px 0 18px 0;
 ">
     <div style="font-size: 13px; letter-spacing: 2px; color: #94a3b8; text-transform: uppercase;">
-        Compound risk · {snap['date'].strftime('%B %Y')}
+        {banner_subtitle}
     </div>
     <div style="display: flex; align-items: baseline; gap: 16px; margin-top: 4px;">
         <div style="font-size: 38px; font-weight: 800; color: {risk_now['color']};">
@@ -159,24 +180,19 @@ if combo_callouts:
 st.divider()
 
 # --------------------------------------------------------------------------- #
-# Time-series chart with threshold zones
+# Time-series chart with threshold zones + selected-date marker
 # --------------------------------------------------------------------------- #
 st.subheader("Signal history")
 
-CONCERN_THRESHOLDS = {
-    "Snowpack": 70,
-    "Precip":   70,
-    "Reservoir": 50,
-}
 LINE_COLORS = {
-    "Snowpack": "#a5f3fc",
-    "Precip":   "#3FB6E1",
+    "Snowpack":  "#a5f3fc",
+    "Precip":    "#3FB6E1",
     "Reservoir": "#fbbf24",
 }
 
 fig = go.Figure()
 
-# Concerning band shading (0 to 70 for snow/precip; layered).
+# Concerning band shading (layered).
 fig.add_hrect(y0=0, y1=50, fillcolor="rgba(220, 38, 38, 0.10)", line_width=0,
               annotation_text="Reservoir concern <50%", annotation_position="bottom right",
               annotation_font=dict(color="#dc2626", size=10))
@@ -192,14 +208,27 @@ for col, color in LINE_COLORS.items():
         hovertemplate=f"<b>{col}</b><br>%{{x|%b %Y}}: %{{y:.0f}}%<extra></extra>",
     ))
 
+# Vertical marker for the selected month — uses add_shape so it works on
+# datetime axes across plotly versions.
+sel_x = snap["date"]
+fig.add_shape(
+    type="line", x0=sel_x, x1=sel_x, y0=0, y1=1, xref="x", yref="paper",
+    line=dict(color="#E8EEF4", width=1.5, dash="dash"),
+)
+fig.add_annotation(
+    x=sel_x, y=1.02, xref="x", yref="paper",
+    text=f"▼ {snap['date'].strftime('%b %Y')}",
+    showarrow=False, font=dict(color="#E8EEF4", size=11),
+)
+
 fig.update_layout(
     height=420,
-    margin=dict(l=10, r=10, t=10, b=10),
+    margin=dict(l=10, r=10, t=30, b=10),
     paper_bgcolor="rgba(0,0,0,0)",
     plot_bgcolor="rgba(0,0,0,0)",
     yaxis=dict(title="% of normal", gridcolor="rgba(255,255,255,0.08)", zerolinecolor="rgba(255,255,255,0.15)"),
     xaxis=dict(gridcolor="rgba(255,255,255,0.05)"),
-    legend=dict(orientation="h", y=1.05, x=0),
+    legend=dict(orientation="h", y=1.08, x=0),
     hovermode="x unified",
 )
 st.plotly_chart(fig, use_container_width=True)
@@ -210,23 +239,26 @@ st.plotly_chart(fig, use_container_width=True)
 st.subheader("Has this happened before?")
 
 
-def find_similar_period(df: pd.DataFrame, snap: dict, k: int = 6) -> pd.DataFrame:
-    """Return the k records most similar to today's signal mix (excluding the
-    last 12 months so we surface a genuinely *historical* analogue)."""
-    history = df.iloc[:-12].copy()
+def find_similar_period(df: pd.DataFrame, snap: dict, exclude_idx: int, k: int = 6) -> pd.DataFrame:
+    """Records most similar to the snapshot, excluding ±6 months around the
+    snapshot itself so the analogue is genuinely *other* time."""
+    mask = (df.index < exclude_idx - 6) | (df.index > exclude_idx + 6)
+    history = df.loc[mask].copy()
+    if history.empty:
+        return history
     target = np.array([snap["snowpack"], snap["precip"], snap["reservoir"]])
     diffs = history[["Snowpack", "Precip", "Reservoir"]].to_numpy() - target
     history["_dist"] = np.linalg.norm(diffs, axis=1)
     return history.nsmallest(k, "_dist").sort_values("Date").reset_index(drop=True)
 
 
-similar = find_similar_period(df, snap)
-if len(similar) == 0:
+similar = find_similar_period(df, snap, exclude_idx=snap["idx"])
+if similar.empty:
     st.caption("Not enough history to find an analogue.")
 else:
     best = similar.iloc[0]
-    followup_idx = df.index[df["Date"] == best["Date"]][0]
-    followup = df.iloc[followup_idx : followup_idx + 12]
+    followup_pos = int(df.index[df["Date"] == best["Date"]][0])
+    followup = df.iloc[followup_pos : followup_pos + 12]
 
     st.markdown(
         f"The closest historical analogue is **{best['Date'].strftime('%B %Y')}** "
@@ -258,6 +290,6 @@ else:
 st.divider()
 st.caption(
     f"Data: H2O Hackathon Scoring API · {len(df)} records · "
-    f"latest {snap['date'].strftime('%b %Y')} · source: {source}.  "
+    f"latest {df['Date'].iloc[-1].strftime('%b %Y')} · source: {source}.  "
     f"Built for the 2026 H2O Hackathon, San Joaquin County."
 )
