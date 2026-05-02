@@ -1,0 +1,8 @@
+{
+  "presets": [
+    {
+      "name": "California water feed (all-in-one)",
+      "url": "GET https://scoringapi.h2ohackathon.org/Challenge/json"
+    }
+  ]
+}
